@@ -1,0 +1,30 @@
+name: Validate registry
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate JSON
+        run: |
+          python -m json.tool manifest.json >/dev/null
+          python -m json.tool gitignore/aliases.json >/dev/null
+      - name: Validate TOML
+        run: |
+          python - <<'PY'
+          import tomllib, pathlib
+          data = tomllib.loads(pathlib.Path('gitignore/packages.toml').read_text())
+          assert data.get('schema_version') == 1
+          pkgs = data.get('packages', {})
+          assert isinstance(pkgs, dict) and pkgs
+          for name, patterns in pkgs.items():
+              assert isinstance(name, str) and name
+              assert isinstance(patterns, list) and patterns
+              for p in patterns:
+                  assert isinstance(p, str) and p.strip() == p and p not in ('*','**','/','.*')
+          print(f'ok: {len(pkgs)} packages')
+          PY

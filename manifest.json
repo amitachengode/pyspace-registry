@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "pyspace-registry",
+  "updated_at": "2026-12-19",
+  "namespaces": {
+    "gitignore": {
+      "packages": "gitignore/packages.toml",
+      "aliases": "gitignore/aliases.json"
+    }
+  }
+}

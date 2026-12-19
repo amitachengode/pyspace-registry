@@ -1,0 +1,6 @@
+{
+  "dotenv": "python-dotenv",
+  "python_dotenv": "python-dotenv",
+  "python-dotenv": "python-dotenv",
+  "ipython": "jupyter"
+}
