@@ -1,0 +1,126 @@
+name: Curate one package (lexical)
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Optional package override (bypasses lexical cursor)"
+        required: false
+        default: ""
+        type: string
+      direct_commit:
+        description: "Commit directly to main instead of opening a PR"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: curate-one-lexical
+  cancel-in-progress: false
+
+jobs:
+  curate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Curate one package
+        env:
+          CURATE_LLM_API_KEY: ${{ secrets.CURATE_LLM_API_KEY || secrets.OPENAI_API_KEY || secrets.LLM_API_KEY }}
+          CURATE_LLM_MODEL: ${{ vars.CURATE_LLM_MODEL || 'gpt-4o-mini' }}
+          CURATE_LLM_BASE_URL: ${{ vars.CURATE_LLM_BASE_URL }}
+          CURATE_LLM_ENDPOINT: ${{ vars.CURATE_LLM_ENDPOINT }}
+          PACKAGE_INPUT: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "${PACKAGE_INPUT}" ]; then
+            args+=(--package "${PACKAGE_INPUT}")
+          fi
+          python scripts/curate_lexical.py "${args[@]}"
+
+      - name: Stage registry files
+        run: |
+          git add gitignore/packages.toml gitignore/aliases.json gitignore/lexical-state.json
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet HEAD; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No registry changes; exiting cleanly."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit changes
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          DIRECT_COMMIT: ${{ inputs.direct_commit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          PKG=$(python - <<'PY'
+          import json
+          import pathlib
+
+          cache = pathlib.Path(".cache/last_curated.json")
+          if cache.exists():
+              try:
+                  pkg = json.loads(cache.read_text()).get("package")
+                  if pkg:
+                      print(pkg)
+                      raise SystemExit
+              except Exception:
+                  pass
+          state = pathlib.Path("gitignore/lexical-state.json")
+          if state.exists():
+              try:
+                  pkg = json.loads(state.read_text()).get("last_package")
+                  if pkg:
+                      print(pkg)
+                      raise SystemExit
+              except Exception:
+                  pass
+          print("state")
+          PY
+          )
+          PKG=$(printf '%s' "$PKG" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')
+          if [ -z "$PKG" ]; then
+            PKG="state"
+          fi
+          TS=$(date -u +%Y%m%d%H%M%S)
+          BRANCH="chore/lexical-${PKG}-${TS}"
+          git commit -m "chore: curate gitignore for ${PKG}"
+
+          if [ "${DIRECT_COMMIT:-false}" = "true" ]; then
+            git push origin HEAD:main
+          else
+            git checkout -b "$BRANCH"
+            git push -u origin "$BRANCH"
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore: curate gitignore for ${PKG}" \
+              --body "Automated lexical curation run for \`${PKG}\` (${TS} UTC)."
+          fi

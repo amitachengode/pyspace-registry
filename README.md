@@ -9,6 +9,23 @@ Package-specific `.gitignore` rules consumed by `pyspace add/remove/gitignore`.
 
 - `gitignore/packages.toml` — canonical mapping (`normalized-package-name -> patterns`)
 - `gitignore/aliases.json` — alias -> canonical package name
+- `gitignore/lexical-state.json` — persisted lexical cursor and checked/skipped history
+
+## Lexical curation workflow
+
+One package is curated per trigger by `scripts/curate_lexical.py`:
+
+- Drafts a quote-backed proposal, runs a strict improvement/tightening pass, then
+  validates deterministically. Packages without defensible patterns stay empty
+  and are recorded in `checked_empty` (never written as `pkg = []`).
+- `.github/workflows/curate-one-lexical.yml` runs daily and on `workflow_dispatch`
+  (optional `package` override and `direct_commit` boolean).
+- LLM configuration uses an OpenAI-compatible endpoint via `CURATE_LLM_API_KEY`
+  (or `OPENAI_API_KEY`), `CURATE_LLM_MODEL`, and optional `CURATE_LLM_BASE_URL`.
+- Local dry run: `python scripts/curate_lexical.py --dry-run`
+- Manual package: `python scripts/curate_lexical.py --package Python_Dotenv`
+- Tests: `python -m unittest discover -s tests -v`
+- Implementation prompt: `docs/lexical-single-package-curation-prompt.md`
 
 ## Contract
 - Files are served via raw GitHub URLs.
