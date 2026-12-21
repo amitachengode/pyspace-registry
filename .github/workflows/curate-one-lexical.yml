@@ -2,7 +2,8 @@ name: Curate one package (lexical)
 
 on:
   schedule:
-    - cron: "17 6 * * *"
+    # Daily at 12:30 AM UTC (GitHub Actions schedules use UTC).
+    - cron: "30 0 * * *"
   workflow_dispatch:
     inputs:
       package:
