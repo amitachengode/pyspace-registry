@@ -18,8 +18,11 @@ One package is curated per trigger by `scripts/curate_lexical.py`:
 - Drafts a quote-backed proposal, runs a strict improvement/tightening pass, then
   validates deterministically. Packages without defensible patterns stay empty
   and are recorded in `checked_empty` (never written as `pkg = []`).
-- `.github/workflows/curate-one-lexical.yml` runs daily and on `workflow_dispatch`
-  (optional `package` override and `direct_commit` boolean).
+- `.github/workflows/curate-one-lexical.yml` runs daily at 12:30 AM IST and on
+  `workflow_dispatch` (optional `package` override and `direct_commit` boolean).
+  Scheduled runs commit directly to `main`; manual runs open a PR unless
+  `direct_commit` is true. Requires an LLM API key repository secret
+  (`CURATE_LLM_API_KEY` or `OPENAI_API_KEY`).
 - LLM configuration uses an OpenAI-compatible endpoint via `CURATE_LLM_API_KEY`
   (or `OPENAI_API_KEY`), `CURATE_LLM_MODEL`, and optional `CURATE_LLM_BASE_URL`.
 - Local dry run: `python scripts/curate_lexical.py --dry-run`

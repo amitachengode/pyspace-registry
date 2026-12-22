@@ -2,8 +2,8 @@ name: Curate one package (lexical)
 
 on:
   schedule:
-    # Daily at 12:30 AM UTC (GitHub Actions schedules use UTC).
-    - cron: "30 0 * * *"
+    # Daily at 12:30 AM IST (19:00 UTC on the previous UTC day).
+    - cron: "0 19 * * *"
   workflow_dispatch:
     inputs:
       package:
@@ -42,6 +42,15 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
+      - name: Verify LLM credentials
+        env:
+          CURATE_LLM_API_KEY: ${{ secrets.CURATE_LLM_API_KEY || secrets.OPENAI_API_KEY || secrets.LLM_API_KEY }}
+        run: |
+          if [ -z "${CURATE_LLM_API_KEY}" ]; then
+            echo "::error::Missing LLM API key secret. Set CURATE_LLM_API_KEY (or OPENAI_API_KEY) in repository secrets."
+            exit 1
+          fi
+
       - name: Curate one package
         env:
           CURATE_LLM_API_KEY: ${{ secrets.CURATE_LLM_API_KEY || secrets.OPENAI_API_KEY || secrets.LLM_API_KEY }}
@@ -74,7 +83,9 @@ jobs:
       - name: Commit changes
         if: steps.changes.outputs.changed == 'true'
         env:
-          DIRECT_COMMIT: ${{ inputs.direct_commit }}
+          # Scheduled runs commit directly to main; manual runs open a PR
+          # unless direct_commit is set to true.
+          DIRECT_COMMIT: ${{ github.event_name == 'schedule' || inputs.direct_commit }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
