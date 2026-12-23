@@ -1,5 +1,5 @@
 schema_version = 1
-updated_at = "2026-12-20"
+updated_at = "2026-12-23"
 
 [packages]
 celery = ["celerybeat-schedule", "celerybeat.pid"]
@@ -18,4 +18,5 @@ pytest = [".pytest_cache/", ".coverage", "htmlcov/"]
 python-dotenv = [".env", ".env.local"]
 ruff = [".ruff_cache/"]
 sphinx = ["_build/"]
+streamlit = [".streamlit"]
 tox = [".tox/"]
