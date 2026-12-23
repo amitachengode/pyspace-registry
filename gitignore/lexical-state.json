@@ -1,8 +1,9 @@
 {
   "schema_version": 1,
-  "last_package": "0",
+  "last_package": "0-0",
   "checked_empty": {
-    "0": "2026-12-23"
+    "0": "2026-12-23",
+    "0-0": "2026-12-23"
   },
   "skipped": {}
 }
