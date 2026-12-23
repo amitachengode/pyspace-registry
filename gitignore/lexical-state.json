@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "mlflow",
+  "last_package": "dbt-core",
   "checked_empty": {},
   "skipped": {}
 }
