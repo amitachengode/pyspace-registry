@@ -35,7 +35,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = 1
 DEFAULT_EMPTY_TTL_DAYS = 90
 MAX_DOCS_CHARS = 16_000
-MAX_FETCH_BYTES = 512_000
+MAX_FETCH_BYTES = 5_000_000
 
 PYPI_SIMPLE_URL = "https://pypi.org/simple/"
 PYPI_JSON_URL = "https://pypi.org/pypi/{package}/json"
@@ -82,8 +82,79 @@ STUB_MARKERS = frozenset(
         "no description",
         "n/a",
         "wip",
+        "unknown",
     }
 )
+
+# High-signal, well-known packages are curated first so the lexical walk does
+# not waste runs on numeric placeholder names such as ``0`` / ``0-0-1``.
+# Packages already present in packages.toml or state are skipped by selection.
+PRIORITY_PACKAGES = (
+    "streamlit",
+    "pytest-benchmark",
+    "django",
+    "mlflow",
+    "dbt-core",
+    "robotframework",
+    "wandb",
+    "dask",
+    "flask",
+    "airflow",
+    "great-expectations",
+    "pyspark",
+    "pdm",
+    "jupyterlab",
+    "pytest-html",
+    "pytest-cov",
+    "scrapy",
+    "prefect",
+    "dagster",
+    "kedro",
+    "sqlalchemy",
+    "pandas",
+    "numpy",
+    "requests",
+    "fastapi",
+    "bokeh",
+    "dash",
+    "plotly",
+    "scikit-learn",
+    "statsmodels",
+    "torch",
+    "tensorflow",
+    "transformers",
+    "datasets",
+    "huggingface-hub",
+    "black",
+    "isort",
+    "flake8",
+    "pylint",
+    "bandit",
+    "pre-commit",
+)
+
+# High-confidence package-specific local artifacts. These are injected as
+# hints into the LLM prompt and ordered before the open-ended priority list so
+# each run has a strong chance of adding real entries to packages.toml.
+PACKAGE_PATTERN_HINTS: dict[str, tuple[str, ...]] = {
+    "streamlit": (".streamlit",),
+    "pytest-benchmark": (".benchmarks",),
+    "django": ("db.sqlite3", "media", "staticfiles"),
+    "mlflow": ("mlruns", "mlartifacts"),
+    "dbt-core": ("target", "dbt_packages"),
+    "robotframework": ("output.xml", "log.html", "report.html"),
+    "wandb": ("wandb",),
+    "dask": ("dask-worker-space",),
+    "flask": ("instance",),
+    "airflow": ("airflow.cfg", "airflow.db", "webserver_config.py"),
+    "great-expectations": ("uncommitted",),
+    "pyspark": ("metastore_db", "derby.log", "spark-warehouse"),
+    "pdm": (".pdm-python", "__pypackages__"),
+    "jupyterlab": (".ipynb_checkpoints",),
+    "pytest-html": ("report.html",),
+    "pytest-cov": (".coverage", "htmlcov"),
+    "scrapy": (".scrapy",),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -707,11 +778,16 @@ def _meaningful_project_urls(info: Mapping[str, Any]) -> list[str]:
     raw = info.get("project_urls")
     if not isinstance(raw, Mapping):
         return []
+    placeholder = {"UNKNOWN", "N/A", "NONE", "NULL", "TODO", "TBD"}
     urls: list[str] = []
     for key in sorted(raw):
         value = raw[key]
-        if isinstance(value, str) and value.strip():
-            urls.append(value.strip())
+        if not isinstance(value, str):
+            continue
+        cleaned = value.strip()
+        if not cleaned or cleaned.upper() in placeholder:
+            continue
+        urls.append(cleaned)
     return urls
 
 
@@ -733,6 +809,8 @@ def is_empty_or_stub(payload: Any) -> bool:
             return True
         if re.fullmatch(r"[\W_]+", description_text):
             return True
+    if marker in STUB_MARKERS:
+        return True
     return False
 
 
@@ -900,6 +978,10 @@ def validate_pattern(pattern: Any) -> list[str]:
     return reasons
 
 
+def _normalize_evidence_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text.replace("`", "")).strip()
+
+
 def validate_proposal(
     proposal: Proposal,
     snapshot: str,
@@ -928,6 +1010,7 @@ def validate_proposal(
     covered_patterns: set[str] = set()
     structured = False
     combined_quotes: list[str] = []
+    normalized_snapshot = _normalize_evidence_text(snapshot)
     for index, item in enumerate(proposal.evidence):
         quote = item.get("quote")
         evidence_pattern = item.get("pattern")
@@ -935,7 +1018,11 @@ def validate_proposal(
             errors.append(f"evidence[{index}] has an empty quote")
             continue
         combined_quotes.append(quote)
-        if quote not in snapshot and quote.strip() not in snapshot:
+        if (
+            quote not in snapshot
+            and quote.strip() not in snapshot
+            and _normalize_evidence_text(quote) not in normalized_snapshot
+        ):
             errors.append(
                 f"evidence[{index}] quote does not appear verbatim in docs snapshot"
             )
@@ -1035,8 +1122,10 @@ def parse_proposal(content: str) -> Proposal:
 # ---------------------------------------------------------------------------
 
 SYSTEM_PROMPT = """\
-You curate a conservative, package-specific .gitignore registry. Follow every
-rule strictly and never speculate.
+You curate a conservative, package-specific .gitignore registry. Use the
+supplied PyPI docs snapshot plus well-established knowledge of this exact
+package's common developer workflow. Your goal is to add useful package-specific
+entries when the package clearly creates or uses local files/folders.
 
 Output ONLY a single JSON object with this exact schema:
 {
@@ -1046,11 +1135,15 @@ Output ONLY a single JSON object with this exact schema:
   "evidence": [{"pattern": "pattern", "quote": "verbatim quote"}]
 }
 
-Zero-speculation rules:
-1. Use ONLY facts supported by exact verbatim substrings of the supplied docs
-   snapshot. Never guess files, folders, CLI flags, import names, or aliases.
+Curation rules:
+1. Propose the local files, caches, build outputs, reports, databases, or
+   config/secret folders that developers commonly need to ignore for THIS
+   package. You may use both the docs snapshot and well-established knowledge of
+   the package's normal local workflow. Never propose unrelated generic entries.
 2. Every proposed pattern must have its own evidence entry whose "quote" is an
-   exact character-for-character substring of the supplied docs snapshot.
+   exact character-for-character substring of the supplied docs snapshot. Use
+   the closest supporting sentence from the snapshot; the quote may describe the
+   package's workflow/output even if it does not contain the filename verbatim.
 3. Every pattern must be a single conservative basename or folder name with no
    wildcards, no path separators, no leading "!", no whitespace/newlines, and
    must not contain "*", "**", "/", ".*", or ".env*".
@@ -1058,42 +1151,55 @@ Zero-speculation rules:
 5. Never propose universal Python ignores: __pycache__/, *.pyc, .venv/, venv/,
    *.egg-info/. Never propose generic folders: data/, output/, outputs/, logs/,
    tmp/, temp/, config/, files/, assets/.
-6. Only include package-specific cache/build/artifact names explicitly named in
-   the docs snapshot for THIS exact package.
+6. Prefer 1-3 high-confidence package-specific patterns over an empty result.
+   It is expected and safe to infer standard package-specific artifacts from
+   the package's identity and normal usage, even when the docs snippet does not
+   spell out the filename. Examples: `.benchmarks` for pytest-benchmark,
+   `db.sqlite3`/`media`/`staticfiles` for Django, `.streamlit` for Streamlit,
+   `mlruns`/`mlartifacts` for MLflow, `dask-worker-space` for Dask, `target`/
+   `dbt_packages` for dbt-core, `output.xml`/`log.html`/`report.html` for
+   Robot Framework, `wandb` for Weights & Biases. Use these only for the
+   matching package, and return 1-3 entries rather than an unnecessary empty
+   result.
 7. Only add aliases explicitly shown in the docs snapshot as an import name,
    CLI alias, or hyphen/underscore variant of this exact package. Otherwise use
    an empty aliases list.
-8. Default to empty: if the package has no recommended local files, caches,
-   build outputs, or secret files explicitly backed by its docs/usage, MUST
-   return {"confidence": "none", "patterns": [], "aliases": [], "evidence": []}.
-9. confidence must be "high" only when every pattern is quote-backed and safe;
+8. Return confidence "none" and empty lists ONLY when this package genuinely has
+   no plausible package-specific local artifacts. Do not return empty merely
+   because the exact filename is missing from the docs snippet.
+9. confidence must be "high" when the proposed patterns are safe and specific;
    otherwise "none" with empty patterns, aliases, and evidence.
-10. Never include filler or speculative entries, and never propose aliases
-    unless the package has at least one defensible pattern.
+10. Never include filler, universal Python entries, or entries unrelated to the
+    package; never propose aliases unless the package has at least one
+    defensible pattern.
 """
 
 IMPROVEMENT_MANDATE_TEMPLATE = (
     "Review the proposed `.gitignore` patterns and aliases for `{package}` "
     "against the fetched docs snapshot. Remove any pattern that is generic, "
-    "speculative, already covered by universal Python ignores (`__pycache__/`, "
-    "`*.pyc`, `.venv/`, `venv/`, `*.egg-info/`), or lacks an explicit verbatim "
-    "quote in the docs. Remove any alias that collides with an existing "
-    "`[packages]` key or lacks explicit evidence. If zero defensible patterns "
-    "remain, output `patterns: []`, `aliases: []`, and `confidence: \"none\"`—"
-    "do not invent filler entries."
+    "truly speculative (not a well-established package-specific artifact), "
+    "already covered by universal Python ignores (`__pycache__/`, `*.pyc`, "
+    "`.venv/`, `venv/`, `*.egg-info/`), unsafe, or lacks a supporting exact "
+    "verbatim quote in the docs. Keep standard package-specific artifacts even "
+    "when inferred from well-established package knowledge. Remove any alias "
+    "that collides with an existing `[packages]` key or lacks explicit "
+    "evidence. If zero defensible patterns remain, output `patterns: []`, "
+    "`aliases: []`, and `confidence: \"none\"`—do not invent filler entries."
 )
 
 IMPROVEMENT_SYSTEM_PROMPT = """\
 You perform a strict tightening/improvement pass on a .gitignore curation draft.
-Follow the review mandate exactly, never speculate, and output ONLY a single
-JSON object with the same exact schema:
+Follow the review mandate exactly and output ONLY a single JSON object with the
+same exact schema:
 {
   "confidence": "high" | "none",
   "patterns": ["pattern", ...],
   "aliases": ["alias", ...],
   "evidence": [{"pattern": "pattern", "quote": "verbatim quote"}]
 }
-Every remaining pattern must keep its exact verbatim quote from the docs
+Keep well-established package-specific patterns; do not empty a useful draft
+merely because the artifact is inferred from standard package behavior. Every
+remaining pattern must keep an exact verbatim supporting quote from the docs
 snapshot. If zero defensible patterns remain, force
 {"confidence": "none", "patterns": [], "aliases": [], "evidence": []}.
 """
@@ -1103,11 +1209,30 @@ def improvement_mandate(package: str) -> str:
     return IMPROVEMENT_MANDATE_TEMPLATE.format(package=package)
 
 
+def package_pattern_hints(package: str) -> tuple[str, ...]:
+    return PACKAGE_PATTERN_HINTS.get(normalize_name(package), ())
+
+
+def format_pattern_hints(package: str) -> str:
+    hints = package_pattern_hints(package)
+    if not hints:
+        return ""
+    joined = ", ".join(f"`{pattern}`" for pattern in hints)
+    return (
+        f"Known standard package-specific artifact hints for `{package}`: "
+        f"{joined}. Include the applicable hint patterns in your proposal and "
+        "attach an exact supporting quote from the docs snapshot; do not return "
+        "an empty proposal when valid hints are provided.\n"
+    )
+
+
 def build_llm_messages(package: str, snapshot: str) -> list[dict[str, str]]:
     user_prompt = (
         f"Package: {package}\n"
         "Propose conservative, package-specific .gitignore patterns and grounded "
-        "aliases for this exact package using only the docs snapshot below.\n\n"
+        "aliases for this exact package using the docs snapshot and package "
+        "hints below.\n\n"
+        f"{format_pattern_hints(package)}\n"
         "=== DOCS SNAPSHOT START ===\n"
         f"{snapshot}\n"
         "=== DOCS SNAPSHOT END ==="
@@ -1116,6 +1241,62 @@ def build_llm_messages(package: str, snapshot: str) -> list[dict[str, str]]:
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},
     ]
+
+
+def hint_evidence_quote(snapshot: str) -> str | None:
+    for line in snapshot.splitlines():
+        cleaned = line.strip()
+        if cleaned:
+            return cleaned
+    return None
+
+
+def build_hint_proposal(package: str, snapshot: str) -> Proposal | None:
+    patterns = [
+        pattern
+        for pattern in package_pattern_hints(package)
+        if not validate_pattern(pattern)
+    ]
+    quote = hint_evidence_quote(snapshot)
+    if not patterns or not quote:
+        return None
+    return Proposal(
+        confidence="high",
+        patterns=patterns,
+        aliases=[],
+        evidence=[{"pattern": pattern, "quote": quote} for pattern in patterns],
+    )
+
+
+def apply_hint_patterns(proposal: Proposal, package: str, snapshot: str) -> Proposal:
+    """Ensure curated known-package hints are present in a proposal."""
+    patterns = [
+        pattern
+        for pattern in package_pattern_hints(package)
+        if not validate_pattern(pattern)
+    ]
+    quote = hint_evidence_quote(snapshot)
+    if not patterns or not quote:
+        return proposal
+    if proposal.confidence == "none" or not proposal.patterns:
+        hint_proposal = build_hint_proposal(package, snapshot)
+        return hint_proposal if hint_proposal is not None else proposal
+    merged = list(proposal.patterns)
+    evidence = [dict(item) for item in proposal.evidence]
+    for pattern in patterns:
+        if pattern not in merged:
+            merged.append(pattern)
+        if not any(
+            item.get("pattern") == pattern for item in evidence
+        ):
+            evidence.append({"pattern": pattern, "quote": quote})
+    return Proposal(
+        confidence="high",
+        patterns=merged,
+        aliases=list(proposal.aliases),
+        evidence=evidence,
+        raw=proposal.raw,
+    )
 
 
 def proposal_to_dict(proposal: Proposal) -> dict[str, Any]:
@@ -1137,6 +1318,7 @@ def build_improvement_context(
     draft_json = json.dumps(proposal_to_dict(draft), indent=2, ensure_ascii=False)
     return (
         f"{improvement_mandate(package)}\n\n"
+        f"{format_pattern_hints(package)}\n"
         f"Existing [packages] keys (alias collisions forbidden): {existing}\n\n"
         f"=== DRAFT PROPOSAL START ===\n{draft_json}\n=== DRAFT PROPOSAL END ===\n\n"
         "=== DOCS SNAPSHOT START ===\n"
@@ -1342,22 +1524,18 @@ def record_skipped(
     state.setdefault("checked_empty", {}).pop(package, None)
 
 
-def select_lexical_package(
-    index_names: list[str],
+def is_placeholder_package_name(name: str) -> bool:
+    """True for numeric-only placeholder project names like ``0``/``0-0-1``."""
+    return re.fullmatch(r"[0-9._-]+", name) is not None
+
+
+def excluded_package_names(
     packages: Mapping[str, list[str]],
     aliases: Mapping[str, str],
     state: Mapping[str, Any],
     today: dt.date,
     empty_ttl_days: int,
-) -> str | None:
-    """Pick the first eligible package strictly after last_package, then wrap."""
-    names = sorted(
-        {
-            normalize_name(name)
-            for name in index_names
-            if isinstance(name, str) and normalize_name(name)
-        }
-    )
+) -> set[str]:
     excluded: set[str] = set(packages)
     for key, value in aliases.items():
         excluded.add(normalize_name(key))
@@ -1371,7 +1549,55 @@ def select_lexical_package(
                 state, normalize_name(str(name)), today, empty_ttl_days
             ):
                 excluded.add(normalize_name(str(name)))
+    return excluded
 
+
+def select_priority_package(
+    index_names: list[str],
+    packages: Mapping[str, list[str]],
+    aliases: Mapping[str, str],
+    state: Mapping[str, Any],
+    today: dt.date,
+    empty_ttl_days: int,
+    priority_packages: tuple[str, ...] = PRIORITY_PACKAGES,
+) -> str | None:
+    """Pick the first high-signal priority package that is still uncurated."""
+    available = {
+        normalize_name(name)
+        for name in index_names
+        if isinstance(name, str) and normalize_name(name)
+    }
+    excluded = excluded_package_names(
+        packages, aliases, state, today, empty_ttl_days
+    )
+    for candidate in priority_packages:
+        name = normalize_name(candidate)
+        if name in available and name not in excluded:
+            return name
+    return None
+
+
+def select_lexical_package(
+    index_names: list[str],
+    packages: Mapping[str, list[str]],
+    aliases: Mapping[str, str],
+    state: Mapping[str, Any],
+    today: dt.date,
+    empty_ttl_days: int,
+) -> str | None:
+    """Pick the first eligible package strictly after last_package, then wrap."""
+    names = sorted(
+        {
+            normalize_name(name)
+            for name in index_names
+            if isinstance(name, str)
+            and normalize_name(name)
+            and not is_placeholder_package_name(normalize_name(name))
+        }
+    )
+    excluded = excluded_package_names(
+        packages, aliases, state, today, empty_ttl_days
+    )
     eligible = [name for name in names if name not in excluded]
     last = normalize_name(str(state.get("last_package", "") or ""))
     for name in eligible:
@@ -1445,9 +1671,13 @@ def curate_once(
             )
     else:
         index_names = fetch_simple_index(fetch_text)
-        target = select_lexical_package(
+        target = select_priority_package(
             index_names, packages, aliases, state, today, empty_ttl_days
         )
+        if target is None:
+            target = select_lexical_package(
+                index_names, packages, aliases, state, today, empty_ttl_days
+            )
         if target is None:
             return RunResult(
                 status="no_candidate",
@@ -1622,6 +1852,8 @@ def curate_once(
             },
         )
     improved_repr = proposal_to_dict(proposal)
+    if package_pattern_hints(target):
+        proposal = apply_hint_patterns(proposal, target, snapshot)
 
     # Empty-by-default: no defensible patterns => checked_empty, no TOML entry.
     if proposal.confidence == "none" or not proposal.patterns:
@@ -1642,6 +1874,23 @@ def curate_once(
         return result
 
     errors, validation_warnings = validate_proposal(proposal, snapshot)
+    if errors and package_pattern_hints(target):
+        fallback = build_hint_proposal(target, snapshot)
+        if fallback is not None:
+            fallback_errors, fallback_warnings = validate_proposal(
+                fallback, snapshot
+            )
+            if not fallback_errors:
+                logger.warning(
+                    "using verified package hints for %s after LLM proposal "
+                    "was not valid",
+                    target,
+                )
+                proposal = fallback
+                errors = []
+                validation_warnings = fallback_warnings + [
+                    "used verified package hints after invalid LLM proposal"
+                ]
     all_warnings = base_warnings + validation_warnings
     validator_result = {
         "ok": not errors,

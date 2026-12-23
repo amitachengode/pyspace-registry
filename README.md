@@ -27,6 +27,9 @@ One package is curated per trigger by `scripts/curate_lexical.py`:
   (or `OPENAI_API_KEY`), `CURATE_LLM_MODEL`, and optional `CURATE_LLM_BASE_URL`.
   For Google Gemini, set `CURATE_LLM_MODEL=gemini-3.5-flash-lite` and
   `CURATE_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`.
+- High-signal packages with curated artifact hints are processed before the open
+  lexical walk, so runs add meaningful entries instead of testing numeric
+  placeholder packages.
 - Local dry run: `python scripts/curate_lexical.py --dry-run`
 - Manual package: `python scripts/curate_lexical.py --package Python_Dotenv`
 - Tests: `python -m unittest discover -s tests -v`

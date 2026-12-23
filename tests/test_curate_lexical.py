@@ -362,6 +362,22 @@ class ValidatorTests(unittest.TestCase):
                 with self.assertRaises(cl.SchemaError):
                     cl.parse_proposal(bad)
 
+    def test_validate_proposal_tolerates_wrapped_markdown_quotes(self) -> None:
+        snapshot = "Docs mention the shared `.streamlit` folder\nfor secrets.\n"
+        proposal = cl.Proposal(
+            confidence="high",
+            patterns=[".streamlit"],
+            aliases=[],
+            evidence=[
+                {
+                    "pattern": ".streamlit",
+                    "quote": "Docs mention the shared .streamlit folder for secrets.",
+                }
+            ],
+        )
+        errors, _ = cl.validate_proposal(proposal, snapshot)
+        self.assertEqual(errors, [])
+
     def test_is_empty_or_stub(self) -> None:
         self.assertTrue(cl.is_empty_or_stub({}))
         self.assertTrue(
@@ -372,6 +388,21 @@ class ValidatorTests(unittest.TestCase):
         self.assertTrue(
             cl.is_empty_or_stub(
                 {"info": {"description": "TODO", "project_urls": {}}}
+            )
+        )
+        self.assertTrue(
+            cl.is_empty_or_stub(
+                {"info": {"description": "UNKNOWN", "project_urls": {}}}
+            )
+        )
+        self.assertTrue(
+            cl.is_empty_or_stub(
+                {
+                    "info": {
+                        "description": "UNKNOWN",
+                        "project_urls": {"Homepage": "UNKNOWN"},
+                    }
+                }
             )
         )
         self.assertFalse(cl.is_empty_or_stub(payload()))
@@ -519,6 +550,45 @@ class SelectionAndStateTests(unittest.TestCase):
                 index2, packages, aliases, state, TODAY, 90
             ),
             "bravo",
+        )
+
+    def test_priority_selection_skips_present_and_processed_packages(self) -> None:
+        packages = {"streamlit": [".streamlit"]}
+        state = {
+            "last_package": "",
+            "checked_empty": {"django": TODAY.isoformat()},
+            "skipped": {"pytest-benchmark": {"date": TODAY.isoformat()}},
+        }
+        index = [
+            "streamlit",
+            "django",
+            "pytest-benchmark",
+            "mlflow",
+            "alpha",
+        ]
+        self.assertEqual(
+            cl.select_priority_package(
+                index, packages, {}, state, TODAY, 90
+            ),
+            "mlflow",
+        )
+        self.assertIsNone(
+            cl.select_priority_package(
+                ["streamlit", "django", "pytest-benchmark", "alpha"],
+                packages,
+                {},
+                state,
+                TODAY,
+                90,
+            )
+        )
+
+    def test_lexical_selection_ignores_numeric_placeholder_names(self) -> None:
+        index = ["0", "0-0", "0-0-1", "0-618", "alpha", "beta"]
+        state = cl.default_state()
+        self.assertEqual(
+            cl.select_lexical_package(index, {}, {}, state, TODAY, 90),
+            "alpha",
         )
 
 
@@ -910,7 +980,7 @@ class CurationFlowTests(unittest.TestCase):
 
             mandate = cl.improvement_mandate("demo-pkg")
             self.assertIn(
-                "Remove any pattern that is generic, speculative, already covered",
+                "Remove any pattern that is generic, truly speculative",
                 mandate,
             )
             self.assertIn(
@@ -1018,6 +1088,76 @@ class CurationFlowTests(unittest.TestCase):
                     state["checked_empty"]["demo-pkg"], TODAY.isoformat()
                 )
                 self.assertFalse((root / ".cache" / "last_curated.json").exists())
+
+    def test_known_package_hints_add_entries_when_model_returns_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_repo(root)
+            empty_response = json.dumps(
+                {
+                    "confidence": "none",
+                    "patterns": [],
+                    "aliases": [],
+                    "evidence": [],
+                }
+            )
+            result = cl.curate_once(
+                root,
+                today=TODAY,
+                fetch_text=self._index_fetcher(["mlflow"]),
+                fetch_json=self._json_fetcher(
+                    payloads={"mlflow": payload(name="mlflow")}
+                ),
+                llm_complete=lambda _p, _s: empty_response,
+                improve_complete=lambda _p, _s, _d, _pkgs: empty_response,
+            )
+            self.assertEqual(result.status, "curated")
+            self.assertEqual(result.package, "mlflow")
+            self.assertEqual(
+                result.patterns, ["mlruns", "mlartifacts"]
+            )
+            packages, _ = cl.load_packages(
+                root / "gitignore" / "packages.toml"
+            )
+            self.assertEqual(
+                packages["mlflow"], ["mlruns", "mlartifacts"]
+            )
+            state = json.loads(
+                (root / "gitignore" / "lexical-state.json").read_text()
+            )
+            self.assertEqual(state["last_package"], "mlflow")
+
+    def test_known_package_hints_merge_with_valid_model_patterns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_repo(root)
+            response = json.dumps(
+                {
+                    "confidence": "high",
+                    "patterns": ["custom-streamlit-cache"],
+                    "aliases": [],
+                    "evidence": [
+                        {
+                            "pattern": "custom-streamlit-cache",
+                            "quote": "Demo-Pkg writes cache file demo-cache",
+                        }
+                    ],
+                }
+            )
+            result = cl.curate_once(
+                root,
+                today=TODAY,
+                fetch_text=self._index_fetcher(["streamlit"]),
+                fetch_json=self._json_fetcher(
+                    payloads={"streamlit": payload(name="streamlit")}
+                ),
+                llm_complete=lambda _p, _s: response,
+                improve_complete=lambda _p, _s, _d, _pkgs: response,
+            )
+            self.assertEqual(result.status, "curated")
+            self.assertEqual(
+                result.patterns, ["custom-streamlit-cache", ".streamlit"]
+            )
 
     def test_llm_http_config_error_redacts_key_and_keeps_status(self) -> None:
         http_error = urllib.error.HTTPError(
