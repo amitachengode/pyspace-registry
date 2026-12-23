@@ -1854,6 +1854,7 @@ def curate_once(
     improved_repr = proposal_to_dict(proposal)
     if package_pattern_hints(target):
         proposal = apply_hint_patterns(proposal, target, snapshot)
+        improved_repr = proposal_to_dict(proposal)
 
     # Empty-by-default: no defensible patterns => checked_empty, no TOML entry.
     if proposal.confidence == "none" or not proposal.patterns:
@@ -1882,11 +1883,13 @@ def curate_once(
             )
             if not fallback_errors:
                 logger.warning(
-                    "using verified package hints for %s after LLM proposal "
-                    "was not valid",
+                    "LLM proposal for %s was invalid (%s); using verified "
+                    "package hints",
                     target,
+                    "; ".join(errors),
                 )
                 proposal = fallback
+                improved_repr = proposal_to_dict(proposal)
                 errors = []
                 validation_warnings = fallback_warnings + [
                     "used verified package hints after invalid LLM proposal"
