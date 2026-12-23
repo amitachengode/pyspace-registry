@@ -32,6 +32,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Set up Python
@@ -126,6 +127,9 @@ jobs:
           git commit -m "chore: curate gitignore for ${PKG}"
 
           if [ "${DIRECT_COMMIT:-false}" = "true" ]; then
+            # A scheduled run may start after main has moved; replay cleanly
+            # before pushing so stale checkouts cannot fail non-fast-forward.
+            git pull --rebase origin main
             git push origin HEAD:main
           else
             git checkout -b "$BRANCH"
