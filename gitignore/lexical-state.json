@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "django",
+  "last_package": "mlflow",
   "checked_empty": {},
   "skipped": {}
 }
