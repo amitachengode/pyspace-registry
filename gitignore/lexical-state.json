@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "streamlit",
+  "last_package": "pytest-benchmark",
   "checked_empty": {},
   "skipped": {}
 }
