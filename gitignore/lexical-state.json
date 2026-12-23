@@ -1,6 +1,11 @@
 {
   "schema_version": 1,
-  "last_package": "",
+  "last_package": "0",
   "checked_empty": {},
-  "skipped": {}
+  "skipped": {
+    "0": {
+      "date": "2026-12-23",
+      "reason": "llm_error: LLM HTTP 401: {\n    \"error\": {\n        \"message\": \"Incorrect API key provided: AQ.Ab8RN*****************************************hxfg. You can find your API key at https://platform.openai.com/account/api-keys.\",\n        \"type\": \"invalid_request_error\",\n        \"param\": null,\n        \"code\": \"invalid_api_key\"\n    }\n}"
+    }
+  }
 }
