@@ -114,6 +114,14 @@ class NotFoundError(FetchError):
 class LlmError(CurateError):
     """LLM transport/API failure."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class LlmConfigError(LlmError):
+    """Fatal LLM configuration/authentication failure (do not advance cursor)."""
+
 
 class SchemaError(CurateError):
     """LLM output does not match the strict JSON schema."""
@@ -1223,7 +1231,15 @@ def call_llm_messages(
             detail = exc.read(400).decode("utf-8", errors="replace").strip()
         except Exception:
             detail = ""
-        raise LlmError(f"LLM HTTP {exc.code}: {detail}") from exc
+        detail = detail.replace(config.api_key, "[redacted]")
+        if exc.code in {400, 401, 403, 404}:
+            raise LlmConfigError(
+                f"LLM configuration/authentication failed (HTTP {exc.code}); "
+                "check CURATE_LLM_API_KEY, CURATE_LLM_MODEL, and "
+                f"CURATE_LLM_BASE_URL: {detail}",
+                status=exc.code,
+            ) from exc
+        raise LlmError(f"LLM HTTP {exc.code}: {detail}", status=exc.code) from exc
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise LlmError(f"LLM request failed: {exc}") from exc
     try:
@@ -1520,6 +1536,8 @@ def curate_once(
             draft_content = default_llm_stage_complete(
                 target, snapshot, stage="draft"
             )
+    except LlmConfigError:
+        raise
     except LlmError as exc:
         record_skipped(state, target, today, f"llm_error: {exc}")
         return persist_state_only(
@@ -1568,6 +1586,8 @@ def curate_once(
                 draft=draft_proposal,
                 existing_packages=sorted(packages),
             )
+    except LlmConfigError:
+        raise
     except LlmError as exc:
         record_skipped(
             state, target, today, f"improvement_llm_error: {exc}"

@@ -12,7 +12,9 @@ import tempfile
 import textwrap
 import tomllib
 import unittest
+import urllib.error
 import urllib.parse
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -1016,6 +1018,71 @@ class CurationFlowTests(unittest.TestCase):
                     state["checked_empty"]["demo-pkg"], TODAY.isoformat()
                 )
                 self.assertFalse((root / ".cache" / "last_curated.json").exists())
+
+    def test_llm_http_config_error_redacts_key_and_keeps_status(self) -> None:
+        http_error = urllib.error.HTTPError(
+            "https://example.test/chat/completions",
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(b'{"error": "bad key secret-key-123"}'),
+        )
+        config = cl.LlmConfig(
+            api_key="secret-key-123",
+            base_url="https://example.test",
+            model="demo-model",
+        )
+        with mock.patch.object(
+            cl.urllib.request, "urlopen", side_effect=http_error
+        ):
+            with self.assertRaises(cl.LlmConfigError) as ctx:
+                cl.call_llm_messages([], config)
+        self.assertEqual(ctx.exception.status, 401)
+        self.assertNotIn("secret-key-123", str(ctx.exception))
+        self.assertIn("[redacted]", str(ctx.exception))
+
+    def test_config_error_aborts_without_advancing_cursor(self) -> None:
+        for stage in ("draft", "improvement"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                make_repo(root)
+                before = {
+                    path.name: path.read_bytes()
+                    for path in (root / "gitignore").iterdir()
+                }
+
+                def fail_config_error(*_args):
+                    raise cl.LlmConfigError(
+                        "LLM configuration/authentication failed (HTTP 401)",
+                        status=401,
+                    )
+
+                kwargs = {
+                    "llm_complete": (
+                        fail_config_error
+                        if stage == "draft"
+                        else lambda _p, _s: valid_llm_response()
+                    )
+                }
+                if stage == "improvement":
+                    kwargs["improve_complete"] = fail_config_error
+
+                with self.assertRaises(cl.LlmConfigError):
+                    cl.curate_once(
+                        root,
+                        today=TODAY,
+                        fetch_text=self._index_fetcher(["demo-pkg"]),
+                        fetch_json=self._json_fetcher(
+                            payloads={"demo-pkg": payload(name="demo-pkg")}
+                        ),
+                        **kwargs,
+                    )
+
+                for name, content in before.items():
+                    self.assertEqual(
+                        (root / "gitignore" / name).read_bytes(), content
+                    )
+                self.assertFalse((root / ".cache").exists())
 
     def test_improvement_schema_and_llm_errors_skip_and_advance(self) -> None:
         def raise_llm_error(*_args):

@@ -25,6 +25,8 @@ One package is curated per trigger by `scripts/curate_lexical.py`:
   (`CURATE_LLM_API_KEY` or `OPENAI_API_KEY`).
 - LLM configuration uses an OpenAI-compatible endpoint via `CURATE_LLM_API_KEY`
   (or `OPENAI_API_KEY`), `CURATE_LLM_MODEL`, and optional `CURATE_LLM_BASE_URL`.
+  For Google Gemini, set `CURATE_LLM_MODEL=gemini-3.5-flash-lite` and
+  `CURATE_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`.
 - Local dry run: `python scripts/curate_lexical.py --dry-run`
 - Manual package: `python scripts/curate_lexical.py --package Python_Dotenv`
 - Tests: `python -m unittest discover -s tests -v`
