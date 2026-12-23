@@ -4,6 +4,7 @@ updated_at = "2026-12-23"
 [packages]
 celery = ["celerybeat-schedule", "celerybeat.pid"]
 coverage = [".coverage", ".coverage.*", "htmlcov/"]
+django = ["db.sqlite3", "media", "staticfiles"]
 dvc = [".dvc/cache/"]
 hypothesis = [".hypothesis/"]
 ipykernel = [".ipynb_checkpoints/"]

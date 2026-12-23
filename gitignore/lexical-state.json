@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "pytest-benchmark",
+  "last_package": "django",
   "checked_empty": {},
   "skipped": {}
 }
