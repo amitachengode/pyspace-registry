@@ -1,4 +1,6 @@
 {
   "dotenv": "python-dotenv",
-  "ipython": "jupyter"
+  "ipython": "jupyter",
+  "rebot": "robotframework",
+  "robot": "robotframework"
 }

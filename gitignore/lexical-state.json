@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "dbt-core",
+  "last_package": "robotframework",
   "checked_empty": {},
   "skipped": {}
 }
