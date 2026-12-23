@@ -1,11 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "0",
+  "last_package": "",
   "checked_empty": {},
-  "skipped": {
-    "0": {
-      "date": "2026-12-23",
-      "reason": "improvement_llm_error: LLM HTTP 503: [{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n]"
-    }
-  }
+  "skipped": {}
 }
