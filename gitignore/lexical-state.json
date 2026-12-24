@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "robotframework",
+  "last_package": "wandb",
   "checked_empty": {},
   "skipped": {}
 }

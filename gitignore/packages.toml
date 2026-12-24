@@ -1,5 +1,5 @@
 schema_version = 1
-updated_at = "2026-12-23"
+updated_at = "2026-12-24"
 
 [packages]
 celery = ["celerybeat-schedule", "celerybeat.pid"]
@@ -25,3 +25,4 @@ ruff = [".ruff_cache/"]
 sphinx = ["_build/"]
 streamlit = [".streamlit"]
 tox = [".tox/"]
+wandb = ["wandb"]
