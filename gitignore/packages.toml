@@ -1,9 +1,10 @@
 schema_version = 1
-updated_at = "2026-12-24"
+updated_at = "2026-12-25"
 
 [packages]
 celery = ["celerybeat-schedule", "celerybeat.pid"]
 coverage = [".coverage", ".coverage.*", "htmlcov/"]
+dask = ["dask-worker-space"]
 dbt-core = ["target", "dbt_packages"]
 django = ["db.sqlite3", "media", "staticfiles"]
 dvc = [".dvc/cache/"]
