@@ -1,5 +1,5 @@
 schema_version = 1
-updated_at = "2026-12-25"
+updated_at = "2026-12-26"
 
 [packages]
 celery = ["celerybeat-schedule", "celerybeat.pid"]
@@ -8,6 +8,7 @@ dask = ["dask-worker-space"]
 dbt-core = ["target", "dbt_packages"]
 django = ["db.sqlite3", "media", "staticfiles"]
 dvc = [".dvc/cache/"]
+flask = ["instance"]
 hypothesis = [".hypothesis/"]
 ipykernel = [".ipynb_checkpoints/"]
 jupyter = [".ipynb_checkpoints/"]
