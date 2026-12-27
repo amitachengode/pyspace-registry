@@ -1,7 +1,8 @@
 schema_version = 1
-updated_at = "2026-12-26"
+updated_at = "2026-12-27"
 
 [packages]
+airflow = ["airflow.cfg", "airflow.db", "webserver_config.py"]
 celery = ["celerybeat-schedule", "celerybeat.pid"]
 coverage = [".coverage", ".coverage.*", "htmlcov/"]
 dask = ["dask-worker-space"]
