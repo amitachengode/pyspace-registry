@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "airflow",
+  "last_package": "great-expectations",
   "checked_empty": {},
   "skipped": {}
 }

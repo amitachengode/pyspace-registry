@@ -1,5 +1,5 @@
 schema_version = 1
-updated_at = "2026-12-27"
+updated_at = "2026-12-29"
 
 [packages]
 airflow = ["airflow.cfg", "airflow.db", "webserver_config.py"]
@@ -10,6 +10,7 @@ dbt-core = ["target", "dbt_packages"]
 django = ["db.sqlite3", "media", "staticfiles"]
 dvc = [".dvc/cache/"]
 flask = ["instance"]
+great-expectations = ["uncommitted"]
 hypothesis = [".hypothesis/"]
 ipykernel = [".ipynb_checkpoints/"]
 jupyter = [".ipynb_checkpoints/"]
