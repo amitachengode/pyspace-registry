@@ -1,5 +1,5 @@
 schema_version = 1
-updated_at = "2026-12-29"
+updated_at = "2026-12-30"
 
 [packages]
 airflow = ["airflow.cfg", "airflow.db", "webserver_config.py"]
@@ -21,6 +21,7 @@ notebook = [".ipynb_checkpoints/"]
 nox = [".nox/"]
 playwright = ["ms-playwright/", "playwright-report/", "test-results/"]
 pyinstaller = ["build/", "dist/", "*.spec"]
+pyspark = ["metastore_db", "derby.log", "spark-warehouse"]
 pytest = [".pytest_cache/", ".coverage", "htmlcov/"]
 pytest-benchmark = [".benchmarks"]
 python-dotenv = [".env", ".env.local"]
