@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "pdm",
+  "last_package": "jupyterlab",
   "checked_empty": {},
   "skipped": {}
 }
