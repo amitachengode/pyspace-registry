@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_package": "jupyterlab",
+  "last_package": "pytest-html",
   "checked_empty": {},
   "skipped": {}
 }

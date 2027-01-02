@@ -1,5 +1,5 @@
 schema_version = 1
-updated_at = "2027-01-01"
+updated_at = "2027-01-02"
 
 [packages]
 airflow = ["airflow.cfg", "airflow.db", "webserver_config.py"]
@@ -26,6 +26,7 @@ pyinstaller = ["build/", "dist/", "*.spec"]
 pyspark = ["metastore_db", "derby.log", "spark-warehouse"]
 pytest = [".pytest_cache/", ".coverage", "htmlcov/"]
 pytest-benchmark = [".benchmarks"]
+pytest-html = ["report.html"]
 python-dotenv = [".env", ".env.local"]
 robotframework = ["output.xml", "log.html", "report.html"]
 ruff = [".ruff_cache/"]
